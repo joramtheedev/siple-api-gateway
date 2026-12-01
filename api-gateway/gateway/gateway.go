@@ -22,34 +22,33 @@ func New(routes []config.Route, apiKey string) (http.Handler, error) {
 		}
 
 		targets := make([]*url.URL, 0, len(rt.Targets))
-		for _, raw := range rt.Targets {
-			u, err := url.Parse(raw)
-			if err != nil {
-				return nil, fmt.Errorf("bad target %q: %w", raw, err)
-			}
-			targets = append(targets, u)
-		}
-
-		var counter atomic.Uint64
-
-		proxy := &httputil.ReverseProxy{
-			Rewrite: func(pr *httputil.ProxyRequest) {
-				// Pick the next backend in rotation.
-				i := (counter.Add(1) - 1) % uint64(len(targets))
-				pr.SetURL(targets[i])
-				pr.SetXForwarded()
-			},
-			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-				log.Printf("proxy error for %s: %v", r.URL.Path, err)
-				http.Error(w, "bad gateway", http.StatusBadGateway)
-			},
-		}
-
-		// /users/42 -> backend receives /42
-		mux.Handle(rt.Prefix+"/", http.StripPrefix(rt.Prefix, proxy))
-		log.Printf("route %s -> %v", rt.Prefix, rt.Targets)
+		for _, rt := range routes {
+	if len(rt.Targets) == 0 {
+		return nil, fmt.Errorf("route %q has no targets", rt.Prefix)
 	}
 
+	p, err := newPool(rt.Targets)
+	if err != nil {
+		return nil, fmt.Errorf("route %q: %w", rt.Prefix, err)
+	}
+	p.startHealthChecks(10 * time.Second)
+
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			b := pr.In.Context().Value(backendKey{}).(*backend)
+			pr.SetURL(b.url)
+			pr.SetXForwarded()
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			log.Printf("proxy error for %s: %v", r.URL.Path, err)
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+		},
+	}
+
+	// /users/42 -> backend receives /42
+	mux.Handle(rt.Prefix+"/", http.StripPrefix(rt.Prefix, p.handler(proxy)))
+	log.Printf("route %s -> %v", rt.Prefix, rt.Targets)
+}
 	return requireAPIKey(apiKey, mux), nil
 }
 
