@@ -5,15 +5,55 @@ import (
 	"log"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
-	"sync/atomic"
+	"time"
 
 	"simple-gateway/config"
 )
 
 // New builds an http.Handler that reverse-proxies each route prefix
-// to its backend service.
+// to its healthy backends.
 func New(routes []config.Route, apiKey string) (http.Handler, error) {
+	mux := http.NewServeMux()
+
+	for _, rt := range routes {
+		if len(rt.Targets) == 0 {
+			return nil, fmt.Errorf("route %q has no targets", rt.Prefix)
+		}
+
+		p, err := newPool(rt.Targets)
+		if err != nil {
+			return nil, fmt.Errorf("route %q: %w", rt.Prefix, err)
+		}
+		p.startHealthChecks(10 * time.Second)
+
+		proxy := &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				b := pr.In.Context().Value(backendkey{}).(*backend)
+				pr.SetURL(b.url)
+				pr.SetXForwarded()
+			},
+			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				log.Printf("proxy error for %s: %v", r.URL.Path, err)
+				http.Error(w, "bad gateway", http.StatusBadGateway)
+			},
+		}
+
+		// /users/42 -> backend receives /42
+		mux.Handle(rt.Prefix+"/", http.StripPrefix(rt.Prefix, p.handler(proxy)))
+		log.Printf("route %s -> %v", rt.Prefix, rt.Targets)
+	}
+
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	})
+
+	return logging(rateLimit(60, time.Minute, requireApiKey(apiKey, mux))), nil
+}
+
+// New builds an http.Handler that reverse-proxies each route prefix
+// to its backend service.
+
+/* func New(routes []config.Route, apiKey string) (http.Handler, error) {
 	mux := http.NewServeMux()
 
 	for _, rt := range routes {
@@ -60,4 +100,4 @@ func requireAPIKey(apiKey string, mux *http.ServeMux) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-}
+} */

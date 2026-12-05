@@ -58,7 +58,7 @@ func (p *pool) handler(proxy http.Handler) http.Handler {
 			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		ctx := context.WithValue(r.Context(), backendKey{}, b)
+		ctx := context.WithValue(r.Context(), backendkey{}, b)
 		proxy.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

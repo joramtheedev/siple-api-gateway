@@ -16,7 +16,7 @@ func newTestGateway(t *testing.T) http.Handler {
 	}))
 	t.Cleanup(backend.Close)
 
-	h, err := New([]config.Route{{Prefix: "/users", Target: backend.URL}}, "secret")
+	h, err := New([]config.Route{{Prefix: "/users", Targets: []string{backend.URL}}}, "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
