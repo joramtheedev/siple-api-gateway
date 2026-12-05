@@ -22,8 +22,9 @@ func (s *statusRecorder) WriteHeader(code int) {
 
 func logging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now
-		rec := &statusRecorder{ResponseWriter: w}
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		//rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
 		log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, rec.status, time.Since(start))
 	})
@@ -37,7 +38,7 @@ func requireApiKey(key string, next http.Handler) http.Handler {
 		}
 		got := r.Header.Get("X-API-Key")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -59,7 +60,7 @@ func rateLimit(limit int, window time.Duration, next http.Handler) http.Handler 
 		for range time.Tick(window) {
 			mu.Lock()
 			for ip, c := range clients {
-				if time.Since(c.indowStart) > window {
+				if time.Since(c.windowStart) > window {
 					delete(clients, ip)
 				}
 			}
