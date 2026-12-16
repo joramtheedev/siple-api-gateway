@@ -63,20 +63,34 @@ func (p *pool) handler(proxy http.Handler) http.Handler {
 	})
 }
 
-// startHealthChecks pings every backend's /health on an interval.
-func (p *pool) startHealthChecks(interval time.Duration) {
+// startHealthChecks pings every backend's /health on an interval
+// until ctx is cancelled.
+func (p *pool) startHealthChecks(ctx context.Context, interval time.Duration) {
 	client := &http.Client{Timeout: 2 * time.Second}
+	ticker := time.NewTicker(interval)
+
 	go func() {
-		for range time.Tick(interval) {
-			for _, b := range p.backends {
-				ok := false
-				resp, err := client.Get(b.url.JoinPath("/health").String())
-				if err == nil {
-					ok = resp.StatusCode < 500
-					resp.Body.Close()
-				}
-				if was := b.alive.Swap(ok); was != ok {
-					log.Printf("backend %s alive=%v", b.url, ok)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				for _, b := range p.backends {
+					ok := false
+					req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.url.JoinPath("/health").String(), nil)
+					if err == nil {
+						if resp, err := client.Do(req); err == nil {
+							ok = resp.StatusCode < 500
+							resp.Body.Close()
+						}
+					}
+					if ctx.Err() != nil {
+						return // shutting down, don't mark backends dead because of it
+					}
+					if was := b.alive.Swap(ok); was != ok {
+						log.Printf("backend %s alive=%v", b.url, ok)
+					}
 				}
 			}
 		}
