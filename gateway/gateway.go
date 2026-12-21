@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 
 // New builds an http.Handler that reverse-proxies each route prefix
 // to its healthy backends.
-func New(routes []config.Route, apiKey string) (http.Handler, error) {
+func New(ctx context.Context, routes []config.Route, apiKey string) (http.Handler, error) {
 	mux := http.NewServeMux()
 
 	for _, rt := range routes {
@@ -24,7 +25,7 @@ func New(routes []config.Route, apiKey string) (http.Handler, error) {
 		if err != nil {
 			return nil, fmt.Errorf("route %q: %w", rt.Prefix, err)
 		}
-		p.startHealthChecks(10 * time.Second)
+		p.startHealthChecks(ctx, 10*time.Second)
 
 		proxy := &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
