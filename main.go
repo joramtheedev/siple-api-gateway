@@ -24,7 +24,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	handler, err := gateway.New(routes, apiKey)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	handler, err := gateway.New(ctx, routes, apiKey)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -38,8 +41,6 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	ctx, stope := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stope()
 	go func() {
 		log.Println("gatway listening on", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

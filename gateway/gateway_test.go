@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,7 +17,7 @@ func newTestGateway(t *testing.T) http.Handler {
 	}))
 	t.Cleanup(backend.Close)
 
-	h, err := New([]config.Route{{Prefix: "/users", Targets: []string{backend.URL}}}, "secret")
+	h, err := New(context.Background(), []config.Route{{Prefix: "/users", Targets: []string{backend.URL}}}, "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
